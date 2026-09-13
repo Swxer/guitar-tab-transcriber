@@ -2,7 +2,7 @@
 
 A full-stack web application that transcribes audio files into guitar tablature using deep learning.
 
-🎸 **[Try it live →](https://guitar-tab-transcriber.netlify.app/)**
+🎸 **[See it in action →](https://guitar-tab-transcriber.netlify.app/)**
 
 ---
 
