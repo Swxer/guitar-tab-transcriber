@@ -6,17 +6,41 @@ type Props = {
   setStatus: (status: "idle" | "processing" | "done" | "error") => void
   setJobId: (jobId: string | null) => void
   setTab: (tab: string[][]) => void
+  setWarnings: (warnings: string[]) => void
   setErrorMessage: (message: string | null) => void
 }
 
 const POLLING_INTERVAL = 2000
 
-function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }: Props) {
+function UploadSection({
+  status,
+  setStatus,
+  setJobId,
+  setTab,
+  setWarnings,
+  setErrorMessage,
+}: Props) {
 
   const [file, setFile] = useState<File | null>(null)
   const [octaveShift, setOctaveShift] = useState<number>(0)
   const [isDragging, setIsDragging] = useState<boolean>(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const pollRef = useRef<number | null>(null)
+
+  function stopPolling() {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current)
+      pollRef.current = null
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current !== null) {
+        window.clearInterval(pollRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const ping = () => fetch(`${API_URL}/health`)
@@ -25,16 +49,30 @@ function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }:
     return () => clearInterval(interval)
   }, [])
 
+  function selectFile(nextFile: File | null) {
+    setFile(nextFile)
+    if (nextFile) {
+      stopPolling()
+      setStatus('idle')
+      setJobId(null)
+      setTab([])
+      setWarnings([])
+      setErrorMessage(null)
+    }
+  }
+
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    if (e.target.files?.[0])  
-      setFile(e.target.files[0])
+    if (e.target.files?.[0]) {
+      selectFile(e.target.files[0])
+    }
   }
 
   function handleDrop(e: React.DragEvent<HTMLDivElement>) {
     e.preventDefault()
     setIsDragging(false)
-    if (e.dataTransfer.files?.[0])
-      setFile(e.dataTransfer.files[0])
+    if (e.dataTransfer.files?.[0]) {
+      selectFile(e.dataTransfer.files[0])
+    }
   }
 
   function handleDragOver(e: React.DragEvent<HTMLDivElement>) {
@@ -47,27 +85,37 @@ function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }:
   }
 
   function pollStatus(jobId: string) {
-    const interval = setInterval(
+    stopPolling()
+
+    pollRef.current = window.setInterval(
       async () => {
         try {
           const response = await fetch(`${API_URL}/status/${jobId}`)
           const data = await response.json()
+
           if (data.status === "done") {
-            clearInterval(interval)
+            stopPolling()
             setJobId(jobId)
             setTab(data.tab)
+            setWarnings(data.warnings ?? [])
             setStatus("done")
           } else if (data.status === "error") {
-            clearInterval(interval)
-            setErrorMessage(data.message && 'Something went wrong')
+            stopPolling()
+            setErrorMessage(data.message || 'Something went wrong.')
+            setStatus("error")
+          } else if (data.status === "not_found") {
+            stopPolling()
+            setErrorMessage('This transcription expired. Please upload the file again.')
             setStatus("error")
           }
         } catch {
-          clearInterval(interval)
-          setErrorMessage('Could not reach the server')
+          stopPolling()
+          setErrorMessage('Could not reach the server.')
           setStatus("error")
         }
-      }, POLLING_INTERVAL)
+      },
+      POLLING_INTERVAL,
+    )
   }
 
   async function handleSubmit() {
@@ -77,6 +125,9 @@ function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }:
     formData.append('file', file)
     formData.append('octave_shift', octaveShift.toString())
 
+    stopPolling()
+    setWarnings([])
+    setErrorMessage(null)
     setStatus('processing')
 
     try {
@@ -92,8 +143,16 @@ function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }:
       
       const data = await res.json()
 
-      if (data.error) {
-        setErrorMessage(data.error)
+      if (!res.ok) {
+        setErrorMessage(
+          typeof data.detail === 'string' ? data.detail : 'Could not start transcription.',
+        )
+        setStatus('error')
+        return
+      }
+
+      if (!data.job_id) {
+        setErrorMessage('The server did not return a job id.')
         setStatus('error')
         return
       }
