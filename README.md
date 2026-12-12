@@ -115,7 +115,7 @@ npm run dev
 
 Frontend runs at `http://localhost:5173`
 
-> Make sure `BACKEND_URL` in `UploadSection.tsx` points to `http://localhost:8000` when running locally.
+The frontend reads the API URL from `VITE_API_URL`. `.env.development` points at `http://localhost:8000`, and `.env.production` points at the deployed Cloud Run service. To override locally, copy `.env.example` to `.env.local` and change the value.
 
 ---
 

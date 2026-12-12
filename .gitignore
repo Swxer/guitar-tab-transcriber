@@ -1,6 +1,13 @@
 venv/
 __pycache__/
+*.pyc
 backend/temp/*
 !backend/temp/.gitkeep
 output.txt
 data/
+
+# Local environment files
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env.local
