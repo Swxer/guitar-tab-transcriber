@@ -1,68 +1,81 @@
-from config import (
-    guitar_string_index,
-    MAX_COLUMNS, COLUMN_WIDTH,
-    NOTE_VALUE,
-    STRING_HEADERS
-)
+from __future__ import annotations
 
-def build_tab_grid(song_length):
-    total_columns = round(song_length / NOTE_VALUE)
-    return [['-' for _ in range(total_columns * COLUMN_WIDTH)] for _ in range(6)]
+import math
 
-def place_notes_on_grid(tab, mapped_notes):
-    for time_key in sorted(mapped_notes.keys()):
-        chord_notes = mapped_notes[time_key]
-        for note in chord_notes:
-            place_single_note(tab, note)
+from config import BARS_PER_LINE, COLUMN_WIDTH, STEPS_PER_BAR, STRING_LABELS_LOW_TO_HIGH
+from models import TabDocument
 
-def place_single_note(tab, note):
-    fret = str(note['fret'])
-    string_name = note['string']
+BAR_WIDTH = STEPS_PER_BAR * COLUMN_WIDTH
 
-    padded_fret = fret.rjust(COLUMN_WIDTH, '-')
-    string_index = guitar_string_index[string_name]
-    fret_position = round(note['start_time'] / NOTE_VALUE)
-    start_position = fret_position * COLUMN_WIDTH
 
-    for i, char in enumerate(padded_fret):
-        tab[string_index][start_position + i] = char
+def _empty_bar() -> list[list[str]]:
+    return [["-"] * BAR_WIDTH for _ in range(6)]
 
-def write_tab_chunks(tab, output_path):
-    row_length = len(tab[0])
-    with open(output_path, 'w') as output_file:
-        for chunk_start in range(0, row_length, MAX_COLUMNS):
-            chunk_end = min(chunk_start + MAX_COLUMNS, row_length)
-            write_tab_block(output_file, tab, chunk_end, chunk_start)
 
-def write_tab_block(output_file, tab, chunk_end, chunk_start):
-    for string_index in range(6):
-        row_chunk = ''.join(tab[string_index][chunk_start:chunk_end])
-        output_file.write(STRING_HEADERS[string_index] + row_chunk + '|\n')
-    output_file.write('\n')
+def _bar_is_empty(bar: list[list[str]]) -> bool:
+    return all(character == "-" for row in bar for character in row)
 
-def create_ascii_tabs(mapped_notes, song_length, output_path='output.txt'):
-    tab = build_tab_grid(song_length)
-    place_notes_on_grid(tab, mapped_notes)
-    write_tab_chunks(tab, output_path)
-    print('Done!')
 
-def build_tab_for_api(mapped_notes, song_length):
-    """
-    Returns a list of chunks, where each chunk is a list of 6 strings
-    (one per guitar string).
-    """
-    tab = build_tab_grid(song_length)
-    place_notes_on_grid(tab, mapped_notes)
+def _build_bars(document: TabDocument) -> list[list[list[str]]]:
+    grid = max(document.grid, 1e-6)
+    step_count = max(1, math.ceil(document.duration / grid) + 1)
+    bar_count = max(1, math.ceil(step_count / STEPS_PER_BAR))
+    bars = [_empty_bar() for _ in range(bar_count)]
 
-    row_length = len(tab[0])
-    chunks = []
+    for note in document.notes:
+        step = int(round(note.start / grid))
+        bar_index = step // STEPS_PER_BAR
+        while bar_index >= len(bars):
+            bars.append(_empty_bar())
 
-    for chunk_start in range(0, row_length, MAX_COLUMNS):
-        chunk_end = min(chunk_start + MAX_COLUMNS, row_length)
-        chunk_lines = []
-        for string_index in range(6):
-            row_chunk = ''.join(tab[string_index][chunk_start:chunk_end])
-            chunk_lines.append(STRING_HEADERS[string_index] + row_chunk + '|')
-        chunks.append(chunk_lines)
+        bar = bars[bar_index]
+        row = 5 - note.string  # row 0 is the high e string
+        column = (step % STEPS_PER_BAR) * COLUMN_WIDTH
+        padded_fret = str(note.fret).ljust(COLUMN_WIDTH, "-")
+
+        for offset, character in enumerate(padded_fret):
+            position = column + offset
+            if position < BAR_WIDTH:
+                bar[row][position] = character
+
+    # Remove empty bars at the start and end so silence does not dominate the view.
+    while len(bars) > 1 and _bar_is_empty(bars[0]):
+        bars.pop(0)
+    while len(bars) > 1 and _bar_is_empty(bars[-1]):
+        bars.pop()
+
+    return bars
+
+
+def _render_bar_group(bars: list[list[list[str]]]) -> list[str]:
+    lines = []
+    for row in range(6):
+        label = STRING_LABELS_LOW_TO_HIGH[5 - row]
+        body = "|".join("".join(bar[row]) for bar in bars)
+        lines.append(f"{label} |{body}|")
+    return lines
+
+
+def build_tab_chunks(document: TabDocument) -> list[list[str]]:
+    """Render ASCII tablature as chunks of six string lines."""
+    bars = _build_bars(document)
+    chunks: list[list[str]] = []
+
+    for start in range(0, len(bars), BARS_PER_LINE):
+        chunks.append(_render_bar_group(bars[start : start + BARS_PER_LINE]))
 
     return chunks
+
+
+def render_ascii(document: TabDocument) -> str:
+    return "\n\n".join("\n".join(chunk) for chunk in build_tab_chunks(document))
+
+
+def create_ascii_tabs(document: TabDocument, output_path: str = "output.txt") -> None:
+    with open(output_path, "w", encoding="utf-8") as output_file:
+        output_file.write(render_ascii(document))
+
+
+# Backwards-compatible name used by the API layer.
+def build_tab_for_api(document: TabDocument) -> list[list[str]]:
+    return build_tab_chunks(document)
