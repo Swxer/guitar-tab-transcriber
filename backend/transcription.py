@@ -1,117 +1,103 @@
-import librosa
-import statistics
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Iterable, Sequence
+
 from config import (
-    OPEN_STRINGS,
+    HARMONIC_AMPLITUDE_RATIO,
+    HARMONIC_INTERVALS,
+    HARMONIC_TIME_WINDOW,
+    MAX_MIDI,
     MIN_AMPLITUDE,
     MIN_DURATION,
     MIN_MIDI,
-    MAX_MIDI,
-    MAX_FRET
 )
+from models import RawNote
 
-def filter_harmonics(note_events, time_window=0.05):
-    filtered = []
-    for i, note in enumerate(note_events):
+
+def to_raw_notes(note_events: Iterable[Sequence[object]]) -> list[RawNote]:
+    notes: list[RawNote] = []
+    for event in note_events:
+        if len(event) < 4:
+            continue
+        notes.append(
+            RawNote(
+                start=float(event[0]),
+                end=float(event[1]),
+                midi=int(round(float(event[2]))),
+                amplitude=float(event[3]),
+            )
+        )
+    return notes
+
+
+def filter_harmonics(
+    notes: Sequence[RawNote],
+    time_window: float = HARMONIC_TIME_WINDOW,
+    amplitude_ratio: float = HARMONIC_AMPLITUDE_RATIO,
+) -> list[RawNote]:
+    """Remove quiet overtones that duplicate a louder fundamental.
+
+    Intervals are the first overtones of the harmonic series (12, 19, 24,
+    28, 31 semitones). A perfect fifth (7 semitones) is deliberately kept
+    because it is a real musical interval, not an overtone of the lower note.
+
+    The check is overlap-based: a quiet octave that begins while a louder
+    lower note is still ringing is almost always a harmonic, even if it does
+    not start at exactly the same instant.
+    """
+    ordered = sorted(notes, key=lambda note: note.start)
+    kept: list[RawNote] = []
+
+    for note in ordered:
         is_harmonic = False
-        for j, other in enumerate(note_events):
-            if i == j:
+
+        for other in ordered:
+            if other is note or other.midi >= note.midi:
                 continue
-            if abs(note[0] - other[0]) > time_window:
+            if note.midi - other.midi not in HARMONIC_INTERVALS:
                 continue
-            interval = abs(int(note[2]) - int(other[2]))
-            if interval in (12, 19, 24, 7) and other[3] > note[3] * 1.5:
+            if other.amplitude <= note.amplitude * amplitude_ratio:
+                continue
+
+            # The overtone must begin during (or just before) the fundamental.
+            if other.start - time_window <= note.start <= other.end + time_window:
                 is_harmonic = True
                 break
+
         if not is_harmonic:
-            filtered.append(note)
-    return filtered
+            kept.append(note)
 
-def is_valid_note(note_event, octave_shift):
-    if len(note_event) >= 4 and note_event[3] < MIN_AMPLITUDE:
-        return False, None, None, None
+    return kept
 
-    start_time = note_event[0]
-    end_time = note_event[1]
-    current_note_midi = note_event[2] + octave_shift
-    duration = end_time - start_time
 
-    if duration < MIN_DURATION:
-        return False, None, None, None
+def is_valid_note(note: RawNote) -> bool:
+    return (
+        note.amplitude >= MIN_AMPLITUDE
+        and note.duration >= MIN_DURATION
+        and MIN_MIDI <= note.midi <= MAX_MIDI
+    )
 
-    if current_note_midi < MIN_MIDI or current_note_midi > MAX_MIDI:
-        return False, None, None, None
 
-    return True, current_note_midi, start_time, duration
+def prepare_notes(
+    note_events: Iterable[Sequence[object]],
+    octave_shift_semitones: int,
+) -> list[RawNote]:
+    """Convert Basic Pitch events into clean, shifted, deduplicated notes."""
+    notes = to_raw_notes(note_events)
+    notes = filter_harmonics(notes)
 
-def get_possible_fingerings(midi_note, start_time, duration):
-    note_name = librosa.midi_to_note(midi_note)
-    possible_fingerings = []
+    shifted = [
+        replace(note, midi=note.midi + octave_shift_semitones) for note in notes
+    ]
+    valid = [note for note in shifted if is_valid_note(note)]
 
-    for string_name in OPEN_STRINGS:
-        open_midi = librosa.note_to_midi(string_name)
-        fret = midi_note - open_midi
+    # Basic Pitch can emit the same pitch twice at almost the same time.
+    loudest: dict[tuple[float, int], RawNote] = {}
+    for note in valid:
+        key = (round(note.start, 2), note.midi)
+        existing = loudest.get(key)
+        if existing is None or note.amplitude > existing.amplitude:
+            loudest[key] = note
 
-        if 0 <= fret <= MAX_FRET:
-            possible_fingerings.append({
-                "note": note_name,
-                "string": string_name,
-                "fret": fret,
-                "start_time": start_time,
-                "duration": duration
-            })
-
-    return possible_fingerings
-
-def select_best_fingering(fingerings, median_fret):
-    return min(fingerings, key=lambda x: abs(x['fret'] - median_fret))
-
-def calculate_median_fret(all_notes):
-    all_frets = [fingering['fret'] for note in all_notes for fingering in note]
-    return statistics.median(all_frets)
-
-def collect_valid_notes(note_events, octave_shift):
-    all_notes = []
-
-    for note_event in note_events:
-        is_valid, midi_note, start_time, duration = is_valid_note(note_event, octave_shift)
-
-        if not is_valid:
-            continue
-
-        fingerings = get_possible_fingerings(midi_note, start_time, duration)
-
-        if fingerings:
-            all_notes.append(fingerings)
-
-    return all_notes
-
-def build_mapped_notes(all_notes, median_fret):
-    mapped_notes_by_time = {}
-    song_length = 0
-
-    for possible_fingerings in all_notes:
-        best_fingering = select_best_fingering(possible_fingerings, median_fret)
-
-        start_time = best_fingering['start_time']
-        duration = best_fingering['duration']
-        song_length = max(song_length, start_time + duration)
-
-        time_key = round(start_time, 2)
-
-        if time_key not in mapped_notes_by_time:
-            mapped_notes_by_time[time_key] = []
-
-        mapped_notes_by_time[time_key].append(best_fingering)
-
-    return mapped_notes_by_time, song_length
-
-def note_to_tab(note_events, octave_shift):
-    all_notes = collect_valid_notes(note_events, octave_shift)
-
-    if not all_notes:
-        return {}, 0
-
-    median_fret = calculate_median_fret(all_notes)
-    mapped_notes, song_length = build_mapped_notes(all_notes, median_fret)
-
-    return mapped_notes, song_length
+    return sorted(loudest.values(), key=lambda note: (note.start, note.midi))
