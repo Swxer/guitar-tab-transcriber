@@ -29,7 +29,7 @@ uvicorn main:app --reload
 
 Backend runs at `http://localhost:8000`
 
-> Make sure `BACKEND_URL` in `frontend/src/components/UploadSection.tsx` points to `http://localhost:8000` when running locally, and restore the GCP URL before pushing.
+> The frontend reads `VITE_API_URL` from `frontend/.env.development` (`http://localhost:8000`) in dev and `frontend/.env.production` (Cloud Run URL) in production. Use `frontend/.env.local` for personal overrides; it is gitignored. No component edits are needed when switching environments.
 
 ### Frontend
 
@@ -68,7 +68,7 @@ gcloud run deploy guitar-tab-transcriber --image gcr.io/project-84038f5c-e763-41
 
 ### Step 4 — Update frontend if the URL changed
 
-If GCP gives you a new service URL, update `BACKEND_URL` in `frontend/src/components/UploadSection.tsx` and push to GitHub. Netlify auto-deploys.
+If GCP gives you a new service URL, update `frontend/.env.production` and push to GitHub. Netlify auto-deploys. You can also set `VITE_API_URL` as a Netlify environment variable to override the committed value.
 
 ---
 

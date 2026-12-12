@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react"
+import { API_URL } from "../config"
 
 type Props = {
   status: 'idle' | 'processing' | 'done' | 'error'
@@ -8,7 +9,6 @@ type Props = {
   setErrorMessage: (message: string | null) => void
 }
 
-const BACKEND_URL = "https://guitar-tab-transcriber-531130921984.us-central1.run.app"
 const POLLING_INTERVAL = 2000
 
 function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }: Props) {
@@ -19,7 +19,7 @@ function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }:
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const ping = () => fetch(`${BACKEND_URL}/health`)
+    const ping = () => fetch(`${API_URL}/health`)
     ping()
     const interval = setInterval(ping, 10 * 60 * 1000)
     return () => clearInterval(interval)
@@ -50,7 +50,7 @@ function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }:
     const interval = setInterval(
       async () => {
         try {
-          const response = await fetch(`${BACKEND_URL}/status/${jobId}`)
+          const response = await fetch(`${API_URL}/status/${jobId}`)
           const data = await response.json()
           if (data.status === "done") {
             clearInterval(interval)
@@ -62,7 +62,7 @@ function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }:
             setErrorMessage(data.message && 'Something went wrong')
             setStatus("error")
           }
-        } catch (error) {
+        } catch {
           clearInterval(interval)
           setErrorMessage('Could not reach the server')
           setStatus("error")
@@ -83,7 +83,7 @@ function UploadSection({ status, setStatus, setJobId, setTab, setErrorMessage }:
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(), 60000)
 
-      const res = await fetch(`${BACKEND_URL}/transcribe`, {
+      const res = await fetch(`${API_URL}/transcribe`, {
         method: 'POST',
         body: formData,
         signal: controller.signal
