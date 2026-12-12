@@ -21,11 +21,14 @@ The transcriber works best on clean, isolated melody tracks. For best results, u
 - **Audio upload** - drag and drop or click to browse. Supports `.mp3`, `.wav`, `.flac`, `.ogg`, `.m4a`
 - **Octave shift** - slider control to shift the detected melody up or down by up to 2 octaves
 - **Deep learning transcription** - uses Basic Pitch (Spotify) for pitch and onset detection
-- **Harmonic filtering** - custom algorithm suppresses overtones and phantom notes
-- **Position-aware fingering** - maps notes to the most playable fret positions across all six strings
-- **In-browser tab rendering** - ASCII tablature rendered directly in the browser with monospace formatting
+- **Overlap-aware harmonic filtering** - suppresses quiet overtones that ring during a louder fundamental while keeping real fifths and octaves
+- **Tempo detection and quantisation** - estimates BPM, snaps notes to a sixteenth-note grid, and renders bar-aware tablature
+- **Dynamic-programming fingering** - chooses a playable sequence of string/fret positions instead of scoring each note independently
+- **Structured tab document** - the API returns notes, pitch, string, fret, timing, tempo, and warnings, not just text
+- **In-browser tab rendering** - bar-aware ASCII tablature rendered directly in the browser with monospace formatting
 - **Download as .txt** - export the tab as a plain text file
 - **Async processing** - long-running transcription jobs run in the background with live polling
+- **Playability warnings** - tells you when notes were skipped or the tempo estimate is uncertain
 
 ---
 
@@ -73,17 +76,22 @@ guitar-tab-transcriber/
 │   └── vite.config.ts
 │
 ├── backend/                          # Python FastAPI backend
-│   ├── main.py                       # FastAPI entry point, routes, job management
-│   ├── transcription.py              # Note detection, harmonic filtering, fingering logic
-│   ├── tab_writer.py                 # ASCII tab grid builder
+│   ├── main.py                       # FastAPI entry point, routes, job pipeline
+│   ├── models.py                     # Pydantic API models and the internal RawNote type
+│   ├── transcription.py              # Note conversion, harmonic filtering, validation
+│   ├── quantize.py                   # Tempo estimation and sixteenth-note quantisation
+│   ├── fingering.py                  # Viterbi string/fret selection
+│   ├── tab_writer.py                 # Bar-aware ASCII tab renderer
+│   ├── jobs.py                       # Thread-safe in-memory job store with TTL cleanup
 │   ├── config.py                     # Guitar tuning, thresholds, display constants
-│   ├── audio.py                      # Audio validation helpers
+│   ├── tests/                        # Pytest unit tests
 │   ├── temp/                         # Temporary uploaded audio files (auto-cleaned)
 │   ├── Dockerfile                    # GCP Cloud Run container config
 │   ├── .gcloudignore                 # Excludes venv and cache from GCP builds
 │   ├── Procfile                      # Render start command (legacy)
 │   ├── runtime.txt                   # Python version pin
-│   └── requirements.txt
+│   ├── requirements.txt
+│   └── requirements-dev.txt
 │
 └── README.md
 ```
@@ -134,4 +142,15 @@ fastapi
 uvicorn
 python-multipart
 setuptools
+
+# development
+pytest
+```
+
+Run the backend tests with:
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
 ```
