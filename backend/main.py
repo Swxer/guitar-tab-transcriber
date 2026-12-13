@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -69,12 +70,25 @@ def run_pipeline(
     octave_shift_semitones: int,
     melody_focus: bool,
 ) -> None:
+    started = time.perf_counter()
     try:
         jobs.update(job_id, stage="detecting")
+        stage_started = time.perf_counter()
         _, _, note_events = predict(str(file_path), basic_pitch_model)
         note_events = list(note_events)
+        logger.info(
+            "job %s: basic_pitch %.2fs",
+            job_id,
+            time.perf_counter() - stage_started,
+        )
 
+        stage_started = time.perf_counter()
         source_notes = prepare_source_notes(note_events)
+        logger.info(
+            "job %s: prepare_notes %.2fs",
+            job_id,
+            time.perf_counter() - stage_started,
+        )
         if not source_notes:
             jobs.update(
                 job_id,
@@ -88,12 +102,30 @@ def run_pipeline(
             return
 
         jobs.update(job_id, stage="tempo")
+        stage_started = time.perf_counter()
         tempo = estimate_tempo(str(file_path), note_events)
+        logger.info(
+            "job %s: tempo %.2fs",
+            job_id,
+            time.perf_counter() - stage_started,
+        )
 
         if melody_focus:
             jobs.update(job_id, stage="melody")
+            stage_started = time.perf_counter()
             f0_track = extract_f0(str(file_path), source_notes)
+            logger.info(
+                "job %s: pyin %.2fs",
+                job_id,
+                time.perf_counter() - stage_started,
+            )
+            stage_started = time.perf_counter()
             selected_notes, melody_info = select_melody(source_notes, f0_track)
+            logger.info(
+                "job %s: melody_selection %.2fs",
+                job_id,
+                time.perf_counter() - stage_started,
+            )
         else:
             selected_notes = source_notes
             melody_info = MelodyInfo(
@@ -106,6 +138,7 @@ def run_pipeline(
             )
 
         jobs.update(job_id, stage="mapping")
+        stage_started = time.perf_counter()
         notes = apply_octave_shift_and_range(selected_notes, octave_shift_semitones)
         if not notes:
             jobs.update(
@@ -167,6 +200,16 @@ def run_pipeline(
             warnings=warnings,
         )
         tab = build_tab_for_api(document)
+        logger.info(
+            "job %s: mapping %.2fs",
+            job_id,
+            time.perf_counter() - stage_started,
+        )
+        logger.info(
+            "job %s: total %.2fs",
+            job_id,
+            time.perf_counter() - started,
+        )
 
         jobs.update(
             job_id,
