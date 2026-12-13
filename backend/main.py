@@ -41,6 +41,7 @@ TEMP_DIR.mkdir(exist_ok=True)
 basic_pitch_model: Model | None = None
 jobs = JobStore(ttl_seconds=900)
 warmup_started = False
+warmup_ready = False
 warmup_lock = threading.Lock()
 
 
@@ -51,6 +52,7 @@ def warmup_pipeline() -> None:
     This is triggered by the frontend on page load so the cost can happen before
     the user uploads a file.
     """
+    global warmup_ready
     try:
         import numpy as np
         import soundfile as sf
@@ -68,6 +70,8 @@ def warmup_pipeline() -> None:
         logger.info("Playback warmup complete.")
     except Exception:
         logger.exception("Playback warmup failed.")
+    finally:
+        warmup_ready = True
 
 
 @asynccontextmanager
@@ -331,11 +335,11 @@ def warmup():
     global warmup_started
     with warmup_lock:
         if warmup_started:
-            return {"status": "already_started"}
+            return {"status": "already_started", "warmup_ready": warmup_ready}
         warmup_started = True
 
     threading.Thread(target=warmup_pipeline, daemon=True).start()
-    return {"status": "warming"}
+    return {"status": "warming", "warmup_ready": warmup_ready}
 
 
 @app.get("/health")
@@ -346,4 +350,5 @@ def health():
         "model_type": (
             basic_pitch_model.model_type.name if basic_pitch_model is not None else None
         ),
+        "warmup_ready": warmup_ready,
     }

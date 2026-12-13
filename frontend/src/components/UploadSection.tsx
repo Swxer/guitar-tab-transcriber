@@ -31,6 +31,7 @@ function UploadSection({
   const [file, setFile] = useState<File | null>(null)
   const [octaveShift, setOctaveShift] = useState<number>(0)
   const [melodyFocus, setMelodyFocus] = useState<boolean>(true)
+  const [warmupReady, setWarmupReady] = useState<boolean | null>(null)
   const [isDragging, setIsDragging] = useState<boolean>(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pollRef = useRef<number | null>(null)
@@ -56,6 +57,40 @@ function UploadSection({
     fetch(`${API_URL}/warmup`, { method: 'POST' }).catch(() => {})
     const interval = setInterval(ping, 10 * 60 * 1000)
     return () => clearInterval(interval)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let timer: number | null = null
+
+    async function checkWarmup() {
+      try {
+        const response = await fetch(`${API_URL}/health`)
+        const data = await response.json()
+        if (cancelled) return
+
+        if (typeof data.warmup_ready !== 'boolean' || data.warmup_ready) {
+          setWarmupReady(true)
+          return
+        }
+
+        setWarmupReady(false)
+        timer = window.setTimeout(checkWarmup, 2000)
+      } catch {
+        if (cancelled) return
+        setWarmupReady(false)
+        timer = window.setTimeout(checkWarmup, 5000)
+      }
+    }
+
+    checkWarmup()
+
+    return () => {
+      cancelled = true
+      if (timer !== null) {
+        window.clearTimeout(timer)
+      }
+    }
   }, [])
 
   function selectFile(nextFile: File | null) {
@@ -156,7 +191,7 @@ function UploadSection({
 
     try {
       const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 60000)
+      const timeout = setTimeout(() => controller.abort(), 120000)
 
       const res = await fetch(`${API_URL}/transcribe`, {
         method: 'POST',
@@ -230,6 +265,27 @@ function UploadSection({
         </p>
         <p className="text-gray-600 text-xs">Supports .mp3, .wav, .flac, .ogg, .m4a</p>
       </div>
+
+      {/* Cold-start status */}
+      <div
+        className={`rounded-xl border px-4 py-3 text-sm ${
+          warmupReady === false
+            ? 'border-amber-700/60 bg-amber-950/40 text-amber-200'
+            : warmupReady === true
+              ? 'border-emerald-800/60 bg-emerald-950/30 text-emerald-300'
+              : 'border-gray-800 bg-gray-900/60 text-gray-400'
+        }`}
+      >
+        {warmupReady === null && 'Checking server…'}
+        {warmupReady === false &&
+          'Warming up the audio engine… the first request can take 30–45s.'}
+        {warmupReady === true && 'Audio engine ready.'}
+      </div>
+
+      <p className="text-xs text-gray-600">
+        First request after inactivity can take 30–45s while the server wakes up.
+        Later requests are much faster.
+      </p>
 
       {/* Octave shift */}
       <div className="flex flex-col gap-2">

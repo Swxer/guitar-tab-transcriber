@@ -44,11 +44,19 @@ function LoadingAnimation({ stage }: Props) {
   const [note, setNote] = useState('')
   const [fret, setFret] = useState('')
   const [guitarString, setGuitarString] = useState('')
-  const [showColdStartMessage, setShowColdStartMessage] = useState(false)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
 
   const stageMessage = stage
     ? (STAGE_MESSAGES[stage] ?? 'Transcribing your audio...')
     : 'Transcribing your audio...'
+  const waitingForServer = !stage || stage === 'queued'
+  const coldStartMessage =
+    waitingForServer && elapsedSeconds >= 15
+      ? 'This is a one-time cold start. It can take 30–45 seconds.'
+      : waitingForServer && elapsedSeconds >= 5
+        ? 'Waking up the transcription server…'
+        : null
+  const message = coldStartMessage ?? stageMessage
 
   useEffect(() => {
     function update() {
@@ -62,13 +70,14 @@ function LoadingAnimation({ stage }: Props) {
 
     update()
     const interval = setInterval(update, 1800)
-    const coldStartTimer = setTimeout(() => setShowColdStartMessage(true), 20000)
+    const elapsedTimer = setInterval(() => {
+      setElapsedSeconds((seconds) => seconds + 1)
+    }, 1000)
 
     return () => {
       clearInterval(interval)
-      clearTimeout(coldStartTimer)
+      clearInterval(elapsedTimer)
     }
-      
   }, [])
 
   return (
@@ -82,13 +91,7 @@ function LoadingAnimation({ stage }: Props) {
         </div>
       </div>
 
-      {!showColdStartMessage ? (
-        <p className="text-gray-500 text-lg animate-pulse">{stageMessage}</p>
-      ) : (
-        <p className="text-gray-500 text-lg animate-pulse">
-          Still warming up, the server may be waking from sleep. Hang tight...
-        </p>
-      )}
+      <p className="text-center text-gray-500 text-lg animate-pulse">{message}</p>
     </div>
   )
 }
