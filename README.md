@@ -21,11 +21,17 @@ The transcriber works best on clean, isolated melody tracks. For best results, u
 - **Audio upload** - drag and drop or click to browse. Supports `.mp3`, `.wav`, `.flac`, `.ogg`, `.m4a`
 - **Octave shift** - slider control to shift the detected melody up or down by up to 2 octaves
 - **Deep learning transcription** - uses Basic Pitch (Spotify) for pitch and onset detection
-- **Harmonic filtering** - custom algorithm suppresses overtones and phantom notes
-- **Position-aware fingering** - maps notes to the most playable fret positions across all six strings
-- **In-browser tab rendering** - ASCII tablature rendered directly in the browser with monospace formatting
-- **Download as .txt** - export the tab as a plain text file
+- **Overlap-aware harmonic filtering** - suppresses quiet overtones that ring during a louder fundamental while keeping real fifths and octaves
+- **Melody focus** - uses a pYIN pitch contour plus a Viterbi pass to keep the main lead line and filter accompaniment where possible
+- **Melody confidence** - shows how well the selected line matches the pitch contour, plus polyphony and kept-note indicators
+- **Tempo detection and quantisation** - estimates BPM, snaps notes to a sixteenth-note grid, and renders bar-aware tablature
+- **Dynamic-programming fingering** - chooses a playable sequence of string/fret positions instead of scoring each note independently
+- **Structured tab document** - the API returns notes, pitch, string, fret, timing, tempo, and warnings, not just text
+- **Interactive tablature** - alphaTab renders real tablature with bars, note values, and a playback cursor
+- **Built-in playback** - play/pause, stop, speed control, and a moving cursor, powered by alphaTab's synthesizer
+- **Plain-text fallback** - expand the plain-text tab or download it as `.txt`; ASCII is still generated from the same structured notes
 - **Async processing** - long-running transcription jobs run in the background with live polling
+- **Playability warnings** - tells you when notes were skipped or the tempo estimate is uncertain
 
 ---
 
@@ -46,9 +52,9 @@ For the cleanest results:
 
 | Layer | Technology |
 |---|---|
-| Frontend | React, TypeScript, Tailwind CSS, Vite |
+| Frontend | React, TypeScript, Tailwind CSS, Vite, alphaTab |
 | Backend | Python, FastAPI, uvicorn |
-| ML / Audio | Basic Pitch (Spotify), librosa |
+| ML / Audio | Basic Pitch (Spotify) via ONNX Runtime, librosa |
 | Frontend Hosting | Netlify |
 | Backend Hosting | GCP Cloud Run |
 
@@ -62,28 +68,38 @@ guitar-tab-transcriber/
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── Hero.tsx              # Title, subtitle, tip banner
-│   │   │   ├── UploadSection.tsx     # File upload, octave controls, polling
-│   │   │   ├── TabDisplay.tsx        # ASCII tab renderer
+│   │   │   ├── UploadSection.tsx     # File upload, melody focus, octave controls, polling
+│   │   │   ├── AlphaTabView.tsx      # alphaTab renderer, playback controls, plain-text fallback
+│   │   │   ├── TabDisplay.tsx        # Bar-aware ASCII tab renderer
 │   │   │   ├── DownloadButton.tsx    # Client-side .txt download
-│   │   │   ├── LoadingAnimation.tsx  # Note → fret animation
+│   │   │   ├── LoadingAnimation.tsx  # Note → fret animation and stage messages
 │   │   │   └── Footer.tsx            # Footer with GitHub link
+│   │   ├── lib/alphaTex.ts           # TabDocument → alphaTex conversion
+│   │   ├── types.ts                  # Shared API types
 │   │   ├── App.tsx                   # Root component, state management
 │   │   └── main.tsx
 │   ├── index.html
 │   └── vite.config.ts
 │
 ├── backend/                          # Python FastAPI backend
-│   ├── main.py                       # FastAPI entry point, routes, job management
-│   ├── transcription.py              # Note detection, harmonic filtering, fingering logic
-│   ├── tab_writer.py                 # ASCII tab grid builder
+│   ├── main.py                       # FastAPI entry point, routes, job pipeline
+│   ├── models.py                     # Pydantic API models and the internal RawNote type
+│   ├── transcription.py              # Note conversion, harmonic filtering, validation
+│   ├── melody.py                     # pYIN contour extraction and Viterbi melody selection
+│   ├── quantize.py                   # Tempo estimation and sixteenth-note quantisation
+│   ├── fingering.py                  # Viterbi string/fret selection
+│   ├── tab_writer.py                 # Bar-aware ASCII tab renderer
+│   ├── jobs.py                       # Thread-safe in-memory job store with TTL cleanup
 │   ├── config.py                     # Guitar tuning, thresholds, display constants
-│   ├── audio.py                      # Audio validation helpers
+│   ├── tests/                        # Pytest unit tests
 │   ├── temp/                         # Temporary uploaded audio files (auto-cleaned)
-│   ├── Dockerfile                    # GCP Cloud Run container config
+│   ├── Dockerfile                    # GCP Cloud Run ONNX container (no TensorFlow)
+│   ├── warmup_numba.py               # Build-time librosa/numba JIT warmup
 │   ├── .gcloudignore                 # Excludes venv and cache from GCP builds
 │   ├── Procfile                      # Render start command (legacy)
 │   ├── runtime.txt                   # Python version pin
-│   └── requirements.txt
+│   ├── requirements.txt              # Pinned ONNX runtime dependencies
+│   └── requirements-dev.txt
 │
 └── README.md
 ```
@@ -100,6 +116,7 @@ python -m venv venv
 venv\Scripts\activate       # Windows
 # source venv/bin/activate  # Mac/Linux
 pip install -r requirements.txt
+pip install --no-deps basic-pitch==0.4.0
 uvicorn main:app --reload
 ```
 
@@ -115,7 +132,7 @@ npm run dev
 
 Frontend runs at `http://localhost:5173`
 
-> Make sure `BACKEND_URL` in `UploadSection.tsx` points to `http://localhost:8000` when running locally.
+The frontend reads the API URL from `VITE_API_URL`. `.env.development` points at `http://localhost:8000`, and `.env.production` points at the deployed Cloud Run service. To override locally, copy `.env.example` to `.env.local` and change the value.
 
 ---
 
@@ -128,10 +145,25 @@ This project requires **Python 3.11**. The `basic-pitch` library has limited Pyt
 ## Dependencies
 
 ```
-librosa
-basic-pitch
 fastapi
 uvicorn
 python-multipart
 setuptools
+librosa
+onnxruntime
+basic-pitch (installed with --no-deps)
+
+# development
+pytest
+```
+
+TensorFlow is intentionally not a dependency. Basic Pitch ships an ONNX model
+(`nmp.onnx`) and selects it automatically when TensorFlow is absent.
+
+Run the backend tests with:
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
 ```
