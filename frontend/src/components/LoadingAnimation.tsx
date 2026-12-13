@@ -24,15 +24,31 @@ const NOTE_MAPPINGS: Record<string, { fret: number; string: string }[]> = {
 
 const NOTES = Object.keys(NOTE_MAPPINGS)
 
+const STAGE_MESSAGES: Record<string, string> = {
+  queued: 'Queued...',
+  detecting: 'Detecting notes...',
+  tempo: 'Estimating tempo...',
+  melody: 'Finding the main melody...',
+  mapping: 'Mapping to the fretboard...',
+}
+
+type Props = {
+  stage?: string | null
+}
+
 function randomFrom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
-function LoadingAnimation() {
+function LoadingAnimation({ stage }: Props) {
   const [note, setNote] = useState('')
   const [fret, setFret] = useState('')
   const [guitarString, setGuitarString] = useState('')
   const [showColdStartMessage, setShowColdStartMessage] = useState(false)
+
+  const stageMessage = stage
+    ? (STAGE_MESSAGES[stage] ?? 'Transcribing your audio...')
+    : 'Transcribing your audio...'
 
   useEffect(() => {
     function update() {
@@ -67,7 +83,7 @@ function LoadingAnimation() {
       </div>
 
       {!showColdStartMessage ? (
-        <p className="text-gray-500 text-lg animate-pulse">Transcribing your audio...</p>
+        <p className="text-gray-500 text-lg animate-pulse">{stageMessage}</p>
       ) : (
         <p className="text-gray-500 text-lg animate-pulse">
           Still warming up, the server may be waking from sleep. Hang tight...

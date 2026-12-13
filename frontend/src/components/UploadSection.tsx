@@ -1,11 +1,14 @@
 import { useState, useRef, useEffect } from "react"
 import { API_URL } from "../config"
+import type { MelodyInfo } from "../types"
 
 type Props = {
   status: 'idle' | 'processing' | 'done' | 'error'
   setStatus: (status: "idle" | "processing" | "done" | "error") => void
+  setStage: (stage: string | null) => void
   setJobId: (jobId: string | null) => void
   setTab: (tab: string[][]) => void
+  setMelody: (melody: MelodyInfo | null) => void
   setWarnings: (warnings: string[]) => void
   setErrorMessage: (message: string | null) => void
 }
@@ -15,14 +18,17 @@ const POLLING_INTERVAL = 2000
 function UploadSection({
   status,
   setStatus,
+  setStage,
   setJobId,
   setTab,
+  setMelody,
   setWarnings,
   setErrorMessage,
 }: Props) {
 
   const [file, setFile] = useState<File | null>(null)
   const [octaveShift, setOctaveShift] = useState<number>(0)
+  const [melodyFocus, setMelodyFocus] = useState<boolean>(true)
   const [isDragging, setIsDragging] = useState<boolean>(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const pollRef = useRef<number | null>(null)
@@ -54,8 +60,10 @@ function UploadSection({
     if (nextFile) {
       stopPolling()
       setStatus('idle')
+      setStage(null)
       setJobId(null)
       setTab([])
+      setMelody(null)
       setWarnings([])
       setErrorMessage(null)
     }
@@ -95,21 +103,28 @@ function UploadSection({
 
           if (data.status === "done") {
             stopPolling()
+            setStage(null)
             setJobId(jobId)
             setTab(data.tab)
+            setMelody(data.melody ?? null)
             setWarnings(data.warnings ?? [])
             setStatus("done")
           } else if (data.status === "error") {
             stopPolling()
+            setStage(null)
             setErrorMessage(data.message || 'Something went wrong.')
             setStatus("error")
           } else if (data.status === "not_found") {
             stopPolling()
+            setStage(null)
             setErrorMessage('This transcription expired. Please upload the file again.')
             setStatus("error")
+          } else {
+            setStage(data.stage ?? null)
           }
         } catch {
           stopPolling()
+          setStage(null)
           setErrorMessage('Could not reach the server.')
           setStatus("error")
         }
@@ -124,8 +139,11 @@ function UploadSection({
     const formData = new FormData()
     formData.append('file', file)
     formData.append('octave_shift', octaveShift.toString())
+    formData.append('melody_focus', melodyFocus.toString())
 
     stopPolling()
+    setStage('queued')
+    setMelody(null)
     setWarnings([])
     setErrorMessage(null)
     setStatus('processing')
@@ -144,6 +162,7 @@ function UploadSection({
       const data = await res.json()
 
       if (!res.ok) {
+        setStage(null)
         setErrorMessage(
           typeof data.detail === 'string' ? data.detail : 'Could not start transcription.',
         )
@@ -152,6 +171,7 @@ function UploadSection({
       }
 
       if (!data.job_id) {
+        setStage(null)
         setErrorMessage('The server did not return a job id.')
         setStatus('error')
         return
@@ -160,6 +180,7 @@ function UploadSection({
       pollStatus(data.job_id)
 
     } catch (err) {
+      setStage(null)
       if (err instanceof DOMException && err.name === 'AbortError') {
         setErrorMessage('Request timed out. The server may be waking up, please try again.')
       } else {
@@ -223,6 +244,23 @@ function UploadSection({
           <span>+2 (higher)</span>
         </div>
       </div>
+
+      {/* Melody focus */}
+      <label className="flex items-start justify-between gap-4 rounded-xl border border-gray-800 bg-gray-900/60 px-4 py-3 cursor-pointer">
+        <span>
+          <span className="block text-sm text-gray-300">Melody focus</span>
+          <span className="block text-xs text-gray-500">
+            Keep the main lead line and filter accompaniment where possible.
+            Turn off for fingerstyle or chord-melody arrangements.
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          checked={melodyFocus}
+          onChange={(e) => setMelodyFocus(e.target.checked)}
+          className="mt-1 h-5 w-5 shrink-0 accent-violet-500"
+        />
+      </label>
 
       <button
         onClick={handleSubmit}
