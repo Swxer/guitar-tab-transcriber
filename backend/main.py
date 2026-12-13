@@ -43,9 +43,9 @@ jobs = JobStore(ttl_seconds=900)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global basic_pitch_model
-    logger.info("Loading Basic Pitch model...")
+    logger.info("Loading Basic Pitch model from %s", ICASSP_2022_MODEL_PATH)
     basic_pitch_model = Model(ICASSP_2022_MODEL_PATH)
-    logger.info("Basic Pitch model ready.")
+    logger.info("Basic Pitch model ready (%s).", basic_pitch_model.model_type)
     yield
 
 
@@ -256,4 +256,10 @@ def get_status(job_id: str):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_loaded": basic_pitch_model is not None}
+    return {
+        "status": "ok",
+        "model_loaded": basic_pitch_model is not None,
+        "model_type": (
+            basic_pitch_model.model_type.name if basic_pitch_model is not None else None
+        ),
+    }
