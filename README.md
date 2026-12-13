@@ -27,8 +27,9 @@ The transcriber works best on clean, isolated melody tracks. For best results, u
 - **Tempo detection and quantisation** - estimates BPM, snaps notes to a sixteenth-note grid, and renders bar-aware tablature
 - **Dynamic-programming fingering** - chooses a playable sequence of string/fret positions instead of scoring each note independently
 - **Structured tab document** - the API returns notes, pitch, string, fret, timing, tempo, and warnings, not just text
-- **In-browser tab rendering** - bar-aware ASCII tablature rendered directly in the browser with monospace formatting
-- **Download as .txt** - export the tab as a plain text file
+- **Interactive tablature** - alphaTab renders real tablature with bars, note values, and a playback cursor
+- **Built-in playback** - play/pause, stop, speed control, and a moving cursor, powered by alphaTab's synthesizer
+- **Plain-text fallback** - expand the plain-text tab or download it as `.txt`; ASCII is still generated from the same structured notes
 - **Async processing** - long-running transcription jobs run in the background with live polling
 - **Playability warnings** - tells you when notes were skipped or the tempo estimate is uncertain
 
@@ -51,7 +52,7 @@ For the cleanest results:
 
 | Layer | Technology |
 |---|---|
-| Frontend | React, TypeScript, Tailwind CSS, Vite |
+| Frontend | React, TypeScript, Tailwind CSS, Vite, alphaTab |
 | Backend | Python, FastAPI, uvicorn |
 | ML / Audio | Basic Pitch (Spotify), librosa |
 | Frontend Hosting | Netlify |
@@ -67,11 +68,14 @@ guitar-tab-transcriber/
 │   ├── src/
 │   │   ├── components/
 │   │   │   ├── Hero.tsx              # Title, subtitle, tip banner
-│   │   │   ├── UploadSection.tsx     # File upload, octave controls, polling
-│   │   │   ├── TabDisplay.tsx        # ASCII tab renderer
+│   │   │   ├── UploadSection.tsx     # File upload, melody focus, octave controls, polling
+│   │   │   ├── AlphaTabView.tsx      # alphaTab renderer, playback controls, plain-text fallback
+│   │   │   ├── TabDisplay.tsx        # Bar-aware ASCII tab renderer
 │   │   │   ├── DownloadButton.tsx    # Client-side .txt download
-│   │   │   ├── LoadingAnimation.tsx  # Note → fret animation
+│   │   │   ├── LoadingAnimation.tsx  # Note → fret animation and stage messages
 │   │   │   └── Footer.tsx            # Footer with GitHub link
+│   │   ├── lib/alphaTex.ts           # TabDocument → alphaTex conversion
+│   │   ├── types.ts                  # Shared API types
 │   │   ├── App.tsx                   # Root component, state management
 │   │   └── main.tsx
 │   ├── index.html

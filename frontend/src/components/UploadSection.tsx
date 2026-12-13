@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react"
 import { API_URL } from "../config"
-import type { MelodyInfo } from "../types"
+import type { MelodyInfo, TabDocument } from "../types"
 
 type Props = {
   status: 'idle' | 'processing' | 'done' | 'error'
@@ -8,6 +8,7 @@ type Props = {
   setStage: (stage: string | null) => void
   setJobId: (jobId: string | null) => void
   setTab: (tab: string[][]) => void
+  setTabDocument: (document: TabDocument | null) => void
   setMelody: (melody: MelodyInfo | null) => void
   setWarnings: (warnings: string[]) => void
   setErrorMessage: (message: string | null) => void
@@ -21,6 +22,7 @@ function UploadSection({
   setStage,
   setJobId,
   setTab,
+  setTabDocument,
   setMelody,
   setWarnings,
   setErrorMessage,
@@ -63,6 +65,7 @@ function UploadSection({
       setStage(null)
       setJobId(null)
       setTab([])
+      setTabDocument(null)
       setMelody(null)
       setWarnings([])
       setErrorMessage(null)
@@ -106,6 +109,7 @@ function UploadSection({
             setStage(null)
             setJobId(jobId)
             setTab(data.tab)
+            setTabDocument(data.document ?? null)
             setMelody(data.melody ?? null)
             setWarnings(data.warnings ?? [])
             setStatus("done")
@@ -143,6 +147,7 @@ function UploadSection({
 
     stopPolling()
     setStage('queued')
+    setTabDocument(null)
     setMelody(null)
     setWarnings([])
     setErrorMessage(null)
