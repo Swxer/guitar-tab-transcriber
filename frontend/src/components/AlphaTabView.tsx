@@ -25,6 +25,9 @@ function AlphaTabView({ document, asciiTab }: Props) {
   const [rendered, setRendered] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
+  const [volume, setVolume] = useState(1)
+  const volumeRef = useRef(volume)
+  const speedRef = useRef(speed)
   const [error, setError] = useState<string | null>(null)
 
   const tex = useMemo(() => toAlphaTex(document), [document])
@@ -79,6 +82,8 @@ function AlphaTabView({ document, asciiTab }: Props) {
     }
 
     apiRef.current = api
+    api.playbackSpeed = speedRef.current
+    api.masterVolume = volumeRef.current
     const trackIndexes = new Set([0])
 
     const updatePlayhead = (tick: number) => {
@@ -179,10 +184,18 @@ function AlphaTabView({ document, asciiTab }: Props) {
   }, [tex])
 
   useEffect(() => {
+    speedRef.current = speed
     if (apiRef.current) {
       apiRef.current.playbackSpeed = speed
     }
   }, [speed])
+
+  useEffect(() => {
+    volumeRef.current = volume
+    if (apiRef.current) {
+      apiRef.current.masterVolume = volume
+    }
+  }, [volume])
 
   return (
     <div className="w-full max-w-5xl mt-12 flex flex-col gap-4">
@@ -206,6 +219,22 @@ function AlphaTabView({ document, asciiTab }: Props) {
           >
             Stop
           </button>
+          <label className="flex items-center gap-2 text-xs text-gray-500">
+            Vol
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={volume}
+              onChange={(event) => setVolume(Number(event.target.value))}
+              aria-label="Volume"
+              className="w-20 accent-violet-500"
+            />
+            <span className="w-8 text-right text-gray-400">
+              {Math.round(volume * 100)}%
+            </span>
+          </label>
           <label className="flex items-center gap-2 text-xs text-gray-500">
             Speed
             <select
