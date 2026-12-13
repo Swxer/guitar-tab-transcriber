@@ -59,6 +59,12 @@ export function toAlphaTex(document: TabDocument): string {
   const stepsPerBar = Math.max(1, Math.round(beats * (16 / beatUnit)))
   const grid = Math.max(document.grid, 1e-6)
   const tuningHighToLow = [...document.tuning].reverse()
+  const tuningLabel = document.tuning
+    .map((note, index) => {
+      const letter = note.replace(/\d+$/, '')
+      return index === document.tuning.length - 1 ? letter.toLowerCase() : letter
+    })
+    .join('')
 
   const playableNotes = document.notes.filter(
     (note) => note.string >= 0 && note.string <= 5 && note.fret >= 0,
@@ -148,11 +154,11 @@ export function toAlphaTex(document: TabDocument): string {
   }
 
   const header = [
-    `\\title "Guitar Tab Transcription"`,
-    `\\artist "Guitar Tab Transcriber"`,
     `\\tempo ${Math.max(20, Math.round(document.tempo.bpm || 120))}`,
     `\\track "Guitar"`,
-    tuningHighToLow.length === 6 ? `\\tuning (${tuningHighToLow.join(" ")})` : null,
+    tuningHighToLow.length === 6
+      ? `\\tuning (${tuningHighToLow.join(" ")}) { label "${tuningLabel}" }`
+      : null,
     `\\ts (${beats} ${beatUnit})`,
   ].filter((line): line is string => line !== null)
 
