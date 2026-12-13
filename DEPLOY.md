@@ -112,4 +112,5 @@ If you need to reconnect the repo:
 - Cloud Run scales to zero when idle — first request after inactivity has a cold start delay of ~10-30 seconds.
 - The keep-alive ping in `UploadSection.tsx` fires every 10 minutes to reduce cold starts while the page is open.
 - Basic Pitch (TensorFlow) uses ~800MB RAM during inference. The 2GB limit gives comfortable headroom.
+- The alphaTab Vite plugin generates `frontend/public/font/` and `frontend/public/soundfont/` during dev and build. They are gitignored and recreated automatically by Netlify, so do not commit them.
 - Do NOT push `venv/` to GitHub. The `.gcloudignore` excludes it from GCP builds too.
