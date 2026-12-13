@@ -22,6 +22,8 @@ The transcriber works best on clean, isolated melody tracks. For best results, u
 - **Octave shift** - slider control to shift the detected melody up or down by up to 2 octaves
 - **Deep learning transcription** - uses Basic Pitch (Spotify) for pitch and onset detection
 - **Overlap-aware harmonic filtering** - suppresses quiet overtones that ring during a louder fundamental while keeping real fifths and octaves
+- **Melody focus** - uses a pYIN pitch contour plus a Viterbi pass to keep the main lead line and filter accompaniment where possible
+- **Melody confidence** - shows how well the selected line matches the pitch contour, plus polyphony and kept-note indicators
 - **Tempo detection and quantisation** - estimates BPM, snaps notes to a sixteenth-note grid, and renders bar-aware tablature
 - **Dynamic-programming fingering** - chooses a playable sequence of string/fret positions instead of scoring each note independently
 - **Structured tab document** - the API returns notes, pitch, string, fret, timing, tempo, and warnings, not just text
@@ -79,6 +81,7 @@ guitar-tab-transcriber/
 │   ├── main.py                       # FastAPI entry point, routes, job pipeline
 │   ├── models.py                     # Pydantic API models and the internal RawNote type
 │   ├── transcription.py              # Note conversion, harmonic filtering, validation
+│   ├── melody.py                     # pYIN contour extraction and Viterbi melody selection
 │   ├── quantize.py                   # Tempo estimation and sixteenth-note quantisation
 │   ├── fingering.py                  # Viterbi string/fret selection
 │   ├── tab_writer.py                 # Bar-aware ASCII tab renderer
