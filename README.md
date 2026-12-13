@@ -96,8 +96,6 @@ guitar-tab-transcriber/
 │   ├── Dockerfile                    # GCP Cloud Run ONNX container (no TensorFlow)
 │   ├── warmup_numba.py               # Build-time librosa/numba JIT warmup
 │   ├── .gcloudignore                 # Excludes venv and cache from GCP builds
-│   ├── Procfile                      # Render start command (legacy)
-│   ├── runtime.txt                   # Python version pin
 │   ├── requirements.txt              # Pinned ONNX runtime dependencies
 │   └── requirements-dev.txt
 │
