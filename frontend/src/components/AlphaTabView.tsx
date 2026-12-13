@@ -21,6 +21,8 @@ function AlphaTabView({ document, asciiTab }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const playheadRef = useRef<HTMLDivElement>(null)
   const apiRef = useRef<AlphaTabApi | null>(null)
+  const playheadAnimationRef = useRef<number | null>(null)
+  const playheadStateRef = useRef({ tick: 0, at: 0, msPerTick: 0 })
   const [ready, setReady] = useState(false)
   const [rendered, setRendered] = useState(false)
   const [playing, setPlaying] = useState(false)
@@ -138,6 +140,35 @@ function AlphaTabView({ document, asciiTab }: Props) {
       line.style.opacity = '1'
     }
 
+    const stopPlayheadAnimation = () => {
+      if (playheadAnimationRef.current !== null) {
+        window.cancelAnimationFrame(playheadAnimationRef.current)
+        playheadAnimationRef.current = null
+      }
+    }
+
+    const animatePlayhead = () => {
+      if (api.playerState !== synth.PlayerState.Playing) {
+        playheadAnimationRef.current = null
+        return
+      }
+
+      const state = playheadStateRef.current
+      if (state.msPerTick > 0) {
+        const estimatedTick = state.tick + (performance.now() - state.at) / state.msPerTick
+        const endTick = api.endTick
+        updatePlayhead(endTick > 0 ? Math.min(estimatedTick, endTick) : estimatedTick)
+      }
+
+      playheadAnimationRef.current = window.requestAnimationFrame(animatePlayhead)
+    }
+
+    const startPlayheadAnimation = () => {
+      if (playheadAnimationRef.current === null) {
+        playheadAnimationRef.current = window.requestAnimationFrame(animatePlayhead)
+      }
+    }
+
     api.scoreLoaded.on((score) => {
       // We do not encode dynamics, and the default forte marking is noise here.
       score.stylesheet.hideDynamics = true
@@ -147,10 +178,55 @@ function AlphaTabView({ document, asciiTab }: Props) {
       updatePlayhead(api.tickPosition)
     })
     api.playerStateChanged.on((args) => {
-      setPlaying(args.state === synth.PlayerState.Playing)
-      updatePlayhead(api.tickPosition)
+      const isPlaying = args.state === synth.PlayerState.Playing
+      setPlaying(isPlaying)
+
+      if (isPlaying) {
+        playheadStateRef.current = {
+          tick: api.tickPosition,
+          at: performance.now(),
+          msPerTick: playheadStateRef.current.msPerTick,
+        }
+        startPlayheadAnimation()
+      } else {
+        stopPlayheadAnimation()
+        updatePlayhead(api.tickPosition)
+      }
     })
-    api.playerPositionChanged.on((args) => updatePlayhead(args.currentTick))
+    api.playerPositionChanged.on((args) => {
+      const now = performance.now()
+      const state = playheadStateRef.current
+      const fallbackMsPerTick =
+        args.modifiedTempo > 0 ? 60000 / (args.modifiedTempo * 960) : 0
+
+      if (args.isSeek) {
+        playheadStateRef.current = {
+          tick: args.currentTick,
+          at: now,
+          msPerTick: fallbackMsPerTick,
+        }
+        updatePlayhead(args.currentTick)
+        return
+      }
+
+      if (state.at > 0 && state.msPerTick > 0 && args.currentTick > state.tick) {
+        const measured = (now - state.at) / (args.currentTick - state.tick)
+        if (measured > 0 && measured < 100) {
+          state.msPerTick = measured
+        } else if (fallbackMsPerTick > 0) {
+          state.msPerTick = fallbackMsPerTick
+        }
+      } else if (fallbackMsPerTick > 0) {
+        state.msPerTick = fallbackMsPerTick
+      }
+
+      state.tick = args.currentTick
+      state.at = now
+
+      if (api.playerState !== synth.PlayerState.Playing) {
+        updatePlayhead(args.currentTick)
+      }
+    })
     api.beatMouseDown.on((beat) => {
       api.tickPosition = beat.absolutePlaybackStart
     })
@@ -173,6 +249,7 @@ function AlphaTabView({ document, asciiTab }: Props) {
     }
 
     return () => {
+      stopPlayheadAnimation()
       api.destroy()
       apiRef.current = null
       if (playhead) {
