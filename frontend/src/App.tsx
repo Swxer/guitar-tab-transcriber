@@ -1,11 +1,13 @@
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import UploadSection from './components/UploadSection'
 import TabDisplay from './components/TabDisplay'
 import DownloadButton from './components/DownloadButton'
 import Footer from './components/Footer'
 import Hero from "./components/Hero"
 import LoadingAnimation from "./components/LoadingAnimation"
-import type { MelodyInfo } from "./types"
+import type { MelodyInfo, TabDocument } from "./types"
+
+const AlphaTabView = lazy(() => import('./components/AlphaTabView'))
 
 type Status = "idle" | "processing" | "done" | "error"
 
@@ -15,6 +17,7 @@ function App() {
   const [stage, setStage] = useState<string | null>(null)
   const [jobId, setJobId] = useState<string | null>(null)
   const [tab, setTab] = useState<string[][]>([])
+  const [tabDocument, setTabDocument] = useState<TabDocument | null>(null)
   const [melody, setMelody] = useState<MelodyInfo | null>(null)
   const [warnings, setWarnings] = useState<string[]>([])
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -29,6 +32,7 @@ function App() {
         setStage={setStage}
         setJobId={setJobId}
         setTab={setTab}
+        setTabDocument={setTabDocument}
         setMelody={setMelody}
         setWarnings={setWarnings}
         setErrorMessage={setErrorMessage}
@@ -71,7 +75,21 @@ function App() {
               </ul>
             </div>
           )}
-          <TabDisplay tab={tab} />
+          {tabDocument ? (
+            <Suspense
+              fallback={
+                <p className="w-full max-w-5xl mt-12 text-sm text-gray-500">
+                  Loading tab renderer...
+                </p>
+              }
+            >
+              <AlphaTabView document={tabDocument} asciiTab={tab} />
+            </Suspense>
+          ) : (
+            <div className="w-full max-w-5xl mt-12">
+              <TabDisplay tab={tab} />
+            </div>
+          )}
           <DownloadButton jobId={jobId} tab={tab} />
         </>
       )}
