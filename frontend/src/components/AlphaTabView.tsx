@@ -2,6 +2,7 @@ import {
   AlphaTabApi,
   LayoutMode,
   PlayerMode,
+  PlayerOutputMode,
   ScrollMode,
   StaveProfile,
   synth,
@@ -18,6 +19,7 @@ type Props = {
 
 function AlphaTabView({ document, asciiTab }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const playheadRef = useRef<HTMLDivElement>(null)
   const apiRef = useRef<AlphaTabApi | null>(null)
   const [ready, setReady] = useState(false)
   const [rendered, setRendered] = useState(false)
@@ -29,6 +31,7 @@ function AlphaTabView({ document, asciiTab }: Props) {
 
   useEffect(() => {
     const element = containerRef.current
+    const playhead = playheadRef.current
     if (!element) return
 
     setReady(false)
@@ -58,7 +61,12 @@ function AlphaTabView({ document, asciiTab }: Props) {
         },
         player: {
           playerMode: PlayerMode.EnabledSynthesizer,
-          enableCursor: true,
+          // ScriptProcessor is the reliable output when an AudioWorklet module
+          // cannot be loaded (for example in some embedded browsers).
+          outputMode: PlayerOutputMode.WebAudioScriptProcessor,
+          enableCursor: false,
+          enableSeekToClick: false,
+          enablePlaybackRangeSelection: false,
           soundFont: `${import.meta.env.BASE_URL}soundfont/sonivox.sf2`,
           scrollMode: ScrollMode.Continuous,
         },
@@ -71,15 +79,83 @@ function AlphaTabView({ document, asciiTab }: Props) {
     }
 
     apiRef.current = api
+    const trackIndexes = new Set([0])
+
+    const updatePlayhead = (tick: number) => {
+      const line = playhead
+      if (!line) return
+
+      const tickCache = api.tickCache
+      const boundsLookup = api.boundsLookup
+      if (!tickCache || !boundsLookup) {
+        line.style.opacity = '0'
+        return
+      }
+
+      const effectiveTick = Math.max(1, tick)
+      const lookup = tickCache.findBeat(trackIndexes, effectiveTick)
+      if (!lookup) {
+        line.style.opacity = '0'
+        return
+      }
+
+      const beatBounds = boundsLookup.findBeat(lookup.beat)
+      if (!beatBounds) {
+        line.style.opacity = '0'
+        return
+      }
+
+      const barBounds = beatBounds.barBounds.masterBarBounds.visualBounds
+      const startX = beatBounds.onNotesX
+      let endX = beatBounds.realBounds.x + beatBounds.realBounds.w
+
+      const nextBeat = lookup.nextBeat?.beat
+      if (nextBeat) {
+        const nextBounds = boundsLookup.findBeat(nextBeat)
+        if (
+          nextBounds &&
+          nextBounds.barBounds.masterBarBounds.staffSystemBounds ===
+            beatBounds.barBounds.masterBarBounds.staffSystemBounds
+        ) {
+          endX = nextBounds.onNotesX
+        }
+      }
+
+      const tickDuration = lookup.tickDuration
+      const ratio =
+        tickDuration > 0
+          ? Math.min(1, Math.max(0, (effectiveTick - lookup.start) / tickDuration))
+          : 0
+
+      line.style.left = `${startX + (endX - startX) * ratio}px`
+      line.style.top = `${barBounds.y}px`
+      line.style.height = `${barBounds.h}px`
+      line.style.opacity = '1'
+    }
+
     api.scoreLoaded.on((score) => {
       // We do not encode dynamics, and the default forte marking is noise here.
       score.stylesheet.hideDynamics = true
     })
-    api.playerReady.on(() => setReady(true))
+    api.playerReady.on(() => {
+      setReady(true)
+      updatePlayhead(api.tickPosition)
+    })
     api.playerStateChanged.on((args) => {
       setPlaying(args.state === synth.PlayerState.Playing)
+      updatePlayhead(api.tickPosition)
     })
-    api.renderFinished.on(() => setRendered(true))
+    api.playerPositionChanged.on((args) => updatePlayhead(args.currentTick))
+    api.beatMouseDown.on((beat) => {
+      api.tickPosition = beat.absolutePlaybackStart
+    })
+    api.beatMouseMove.on((beat) => {
+      api.tickPosition = beat.absolutePlaybackStart
+    })
+    api.renderFinished.on(() => {
+      setRendered(true)
+      updatePlayhead(api.tickPosition)
+    })
     api.error.on((err) => {
       setError(err.message || 'Could not render the tab.')
     })
@@ -94,6 +170,9 @@ function AlphaTabView({ document, asciiTab }: Props) {
     return () => {
       api.destroy()
       apiRef.current = null
+      if (playhead) {
+        playhead.style.opacity = '0'
+      }
       setReady(false)
       setPlaying(false)
     }
@@ -143,6 +222,10 @@ function AlphaTabView({ document, asciiTab }: Props) {
         </div>
       </div>
 
+      <p className="-mt-1 text-xs text-gray-500">
+        Click or drag anywhere on the tab to choose where playback starts.
+      </p>
+
       {error && (
         <p className="rounded-xl border border-red-900/60 bg-red-950/40 px-4 py-3 text-sm text-red-200">
           Could not render the interactive tab: {error}
@@ -151,10 +234,16 @@ function AlphaTabView({ document, asciiTab }: Props) {
 
       <div
         className={`w-full overflow-x-auto rounded-xl border border-gray-800 bg-gray-900 p-4 ${
-          error ? 'hidden' : ''
+          error ? 'hidden' : 'cursor-pointer'
         }`}
       >
-        <div ref={containerRef} className="w-full" />
+        <div className="relative w-full">
+          <div ref={containerRef} className="w-full" />
+          <div
+            ref={playheadRef}
+            className="tab-playhead pointer-events-none absolute z-20 w-[3px] -translate-x-1/2 rounded-full bg-violet-400 opacity-0 shadow-[0_0_10px_rgba(167,139,250,0.85)]"
+          />
+        </div>
         {!rendered && !error && (
           <p className="mt-2 text-sm text-gray-500">Rendering tablature...</p>
         )}
