@@ -65,6 +65,8 @@ export function toAlphaTex(document: TabDocument): string {
       return index === document.tuning.length - 1 ? letter.toLowerCase() : letter
     })
     .join('')
+  const tuningDisplayLabel =
+    tuningLabel === 'EADGBe' ? 'Standard Tuning (EADGBe)' : tuningLabel
 
   const playableNotes = document.notes.filter(
     (note) => note.string >= 0 && note.string <= 5 && note.fret >= 0,
@@ -155,9 +157,8 @@ export function toAlphaTex(document: TabDocument): string {
 
   const header = [
     `\\tempo ${Math.max(20, Math.round(document.tempo.bpm || 120))}`,
-    `\\track "Guitar"`,
     tuningHighToLow.length === 6
-      ? `\\tuning (${tuningHighToLow.join(" ")}) { label "${tuningLabel}" }`
+      ? `\\tuning (${tuningHighToLow.join(" ")}) { label "${tuningDisplayLabel}" }`
       : null,
     `\\ts (${beats} ${beatUnit})`,
   ].filter((line): line is string => line !== null)
