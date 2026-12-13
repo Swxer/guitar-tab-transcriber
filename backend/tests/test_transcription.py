@@ -1,5 +1,10 @@
 from models import RawNote
-from transcription import filter_harmonics, prepare_notes
+from transcription import (
+    apply_octave_shift_and_range,
+    filter_harmonics,
+    prepare_notes,
+    prepare_source_notes,
+)
 
 
 def test_harmonic_filter_keeps_fifths_and_removes_octaves() -> None:
@@ -23,6 +28,16 @@ def test_harmonic_filter_removes_a_late_overlap_overtone() -> None:
     kept = filter_harmonics(notes)
 
     assert [note.midi for note in kept] == [60]
+
+
+def test_source_notes_keep_high_pitches_until_after_the_shift() -> None:
+    events = [(0.0, 0.5, 100, 0.8)]
+
+    source = prepare_source_notes(events)
+    shifted_down = apply_octave_shift_and_range(source, octave_shift_semitones=-12)
+
+    assert [note.midi for note in source] == [100]
+    assert [note.midi for note in shifted_down] == [88]
 
 
 def test_octave_shift_is_applied_before_range_filtering() -> None:
