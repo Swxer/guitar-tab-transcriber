@@ -37,6 +37,15 @@ class TabNote(BaseModel):
     velocity: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
+class MelodyInfo(BaseModel):
+    applied: bool = False
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    source: Literal["pYIN+Viterbi", "salience", "none"] = "none"
+    polyphony_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
+    notes_considered: int = Field(default=0, ge=0)
+    notes_selected: int = Field(default=0, ge=0)
+
+
 class TabDocument(BaseModel):
     """The structured source of truth for rendering, playback, and analysis."""
 
@@ -47,4 +56,5 @@ class TabDocument(BaseModel):
     time_signature: tuple[int, int] = (4, 4)
     grid: float = Field(gt=0.0, description="Seconds per sixteenth note")
     notes: list[TabNote] = Field(default_factory=list)
+    melody: MelodyInfo | None = None
     warnings: list[str] = Field(default_factory=list)

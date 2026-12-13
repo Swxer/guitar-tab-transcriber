@@ -71,33 +71,51 @@ def filter_harmonics(
     return kept
 
 
-def is_valid_note(note: RawNote) -> bool:
-    return (
-        note.amplitude >= MIN_AMPLITUDE
-        and note.duration >= MIN_DURATION
-        and MIN_MIDI <= note.midi <= MAX_MIDI
-    )
+def is_valid_event(note: RawNote) -> bool:
+    return note.amplitude >= MIN_AMPLITUDE and note.duration >= MIN_DURATION
 
 
-def prepare_notes(
-    note_events: Iterable[Sequence[object]],
-    octave_shift_semitones: int,
-) -> list[RawNote]:
-    """Convert Basic Pitch events into clean, shifted, deduplicated notes."""
-    notes = to_raw_notes(note_events)
-    notes = filter_harmonics(notes)
+def is_in_guitar_range(note: RawNote) -> bool:
+    return MIN_MIDI <= note.midi <= MAX_MIDI
 
-    shifted = [
-        replace(note, midi=note.midi + octave_shift_semitones) for note in notes
-    ]
-    valid = [note for note in shifted if is_valid_note(note)]
 
-    # Basic Pitch can emit the same pitch twice at almost the same time.
+def _dedupe_notes(notes: Sequence[RawNote]) -> list[RawNote]:
     loudest: dict[tuple[float, int], RawNote] = {}
-    for note in valid:
+    for note in notes:
         key = (round(note.start, 2), note.midi)
         existing = loudest.get(key)
         if existing is None or note.amplitude > existing.amplitude:
             loudest[key] = note
 
     return sorted(loudest.values(), key=lambda note: (note.start, note.midi))
+
+
+def prepare_source_notes(note_events: Iterable[Sequence[object]]) -> list[RawNote]:
+    """Clean Basic Pitch events before melody selection.
+
+    Guitar range and octave shift are applied later so a melody that is too
+    high can still be shifted down into a playable range.
+    """
+    notes = filter_harmonics(to_raw_notes(note_events))
+    return _dedupe_notes([note for note in notes if is_valid_event(note)])
+
+
+def apply_octave_shift_and_range(
+    notes: Sequence[RawNote],
+    octave_shift_semitones: int,
+) -> list[RawNote]:
+    shifted = [
+        replace(note, midi=note.midi + octave_shift_semitones) for note in notes
+    ]
+    return _dedupe_notes([note for note in shifted if is_in_guitar_range(note)])
+
+
+def prepare_notes(
+    note_events: Iterable[Sequence[object]],
+    octave_shift_semitones: int,
+) -> list[RawNote]:
+    """Backwards-compatible path: clean, shift, and range-filter in one call."""
+    return apply_octave_shift_and_range(
+        prepare_source_notes(note_events),
+        octave_shift_semitones,
+    )

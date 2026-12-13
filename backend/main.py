@@ -20,10 +20,11 @@ from config import (
 )
 from fingering import select_fingerings
 from jobs import JobStore
-from models import TabDocument
+from melody import extract_f0, select_melody
+from models import MelodyInfo, TabDocument
 from quantize import estimate_tempo, quantize_notes
 from tab_writer import build_tab_for_api
-from transcription import prepare_notes
+from transcription import apply_octave_shift_and_range, prepare_source_notes
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO"),
@@ -62,18 +63,19 @@ app.add_middleware(
 )
 
 
-def run_pipeline(job_id: str, file_path: Path, octave_shift_semitones: int) -> None:
+def run_pipeline(
+    job_id: str,
+    file_path: Path,
+    octave_shift_semitones: int,
+    melody_focus: bool,
+) -> None:
     try:
         jobs.update(job_id, stage="detecting")
         _, _, note_events = predict(str(file_path), basic_pitch_model)
         note_events = list(note_events)
 
-        jobs.update(job_id, stage="tempo")
-        tempo = estimate_tempo(str(file_path), note_events)
-
-        jobs.update(job_id, stage="mapping")
-        notes = prepare_notes(note_events, octave_shift_semitones)
-        if not notes:
+        source_notes = prepare_source_notes(note_events)
+        if not source_notes:
             jobs.update(
                 job_id,
                 status="error",
@@ -81,6 +83,38 @@ def run_pipeline(job_id: str, file_path: Path, octave_shift_semitones: int) -> N
                 message=(
                     "No notes detected. Try a cleaner audio file or adjust the "
                     "octave shift."
+                ),
+            )
+            return
+
+        jobs.update(job_id, stage="tempo")
+        tempo = estimate_tempo(str(file_path), note_events)
+
+        if melody_focus:
+            jobs.update(job_id, stage="melody")
+            f0_track = extract_f0(str(file_path), source_notes)
+            selected_notes, melody_info = select_melody(source_notes, f0_track)
+        else:
+            selected_notes = source_notes
+            melody_info = MelodyInfo(
+                applied=False,
+                confidence=0.0,
+                source="none",
+                polyphony_ratio=0.0,
+                notes_considered=len(source_notes),
+                notes_selected=len(source_notes),
+            )
+
+        jobs.update(job_id, stage="mapping")
+        notes = apply_octave_shift_and_range(selected_notes, octave_shift_semitones)
+        if not notes:
+            jobs.update(
+                job_id,
+                status="error",
+                stage="done",
+                message=(
+                    "Notes were detected but none fit the guitar fretboard. Try "
+                    "shifting the octave."
                 ),
             )
             return
@@ -104,6 +138,22 @@ def run_pipeline(job_id: str, file_path: Path, octave_shift_semitones: int) -> N
             warnings.append(
                 "The tempo estimate is uncertain, so the tab spacing may be approximate."
             )
+        if melody_info.applied:
+            if melody_info.confidence < 0.5:
+                warnings.append(
+                    "Melody focus confidence is low. The tab may include accompaniment "
+                    "or miss notes; try a cleaner stem or turn melody focus off."
+                )
+            if melody_info.polyphony_ratio > 0.35:
+                warnings.append(
+                    "This audio has overlapping notes, so melody focus may still "
+                    "include some accompaniment."
+                )
+            if melody_info.notes_selected * 2 < melody_info.notes_considered:
+                warnings.append(
+                    f"Melody focus kept {melody_info.notes_selected} of "
+                    f"{melody_info.notes_considered} detected notes."
+                )
 
         duration = max(note.start + note.duration for note in tab_notes)
         document = TabDocument(
@@ -113,6 +163,7 @@ def run_pipeline(job_id: str, file_path: Path, octave_shift_semitones: int) -> N
             tempo=tempo,
             grid=grid,
             notes=tab_notes,
+            melody=melody_info,
             warnings=warnings,
         )
         tab = build_tab_for_api(document)
@@ -123,6 +174,7 @@ def run_pipeline(job_id: str, file_path: Path, octave_shift_semitones: int) -> N
             stage="done",
             tab=tab,
             document=document.model_dump(),
+            melody=melody_info.model_dump(),
             warnings=warnings,
         )
     except Exception:
@@ -145,6 +197,7 @@ async def transcribe(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     octave_shift: int = Form(0),
+    melody_focus: bool = Form(True),
 ):
     if not -2 <= octave_shift <= 2:
         raise HTTPException(status_code=400, detail="Octave shift must be between -2 and 2.")
@@ -178,6 +231,7 @@ async def transcribe(
         job_id,
         temp_path,
         octave_shift * SEMITONES_PER_OCTAVE,
+        melody_focus,
     )
 
     return {"job_id": job_id}
@@ -194,6 +248,7 @@ def get_status(job_id: str):
         "stage": job.get("stage"),
         "tab": job.get("tab"),
         "document": job.get("document"),
+        "melody": job.get("melody"),
         "warnings": job.get("warnings", []),
         "message": job.get("message"),
     }
