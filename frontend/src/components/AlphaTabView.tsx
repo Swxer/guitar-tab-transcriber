@@ -87,6 +87,17 @@ function AlphaTabView({ document, asciiTab }: Props) {
     api.playbackSpeed = speedRef.current
     api.masterVolume = volumeRef.current
     const trackIndexes = new Set([0])
+    let playheadRetryTimer: number | null = null
+    let playheadRetryCount = 0
+
+    const schedulePlayheadRetry = (tick: number) => {
+      if (playheadRetryTimer !== null || playheadRetryCount >= 20) return
+      playheadRetryCount += 1
+      playheadRetryTimer = window.setTimeout(() => {
+        playheadRetryTimer = null
+        updatePlayhead(tick)
+      }, 100)
+    }
 
     const updatePlayhead = (tick: number) => {
       const line = playhead
@@ -96,6 +107,7 @@ function AlphaTabView({ document, asciiTab }: Props) {
       const boundsLookup = api.boundsLookup
       if (!tickCache || !boundsLookup) {
         line.style.opacity = '0'
+        schedulePlayheadRetry(tick)
         return
       }
 
@@ -103,14 +115,18 @@ function AlphaTabView({ document, asciiTab }: Props) {
       const lookup = tickCache.findBeat(trackIndexes, effectiveTick)
       if (!lookup) {
         line.style.opacity = '0'
+        schedulePlayheadRetry(tick)
         return
       }
 
       const beatBounds = boundsLookup.findBeat(lookup.beat)
       if (!beatBounds) {
         line.style.opacity = '0'
+        schedulePlayheadRetry(tick)
         return
       }
+
+      playheadRetryCount = 0
 
       const barBounds = beatBounds.barBounds.masterBarBounds.visualBounds
       const startX = beatBounds.onNotesX
@@ -250,6 +266,9 @@ function AlphaTabView({ document, asciiTab }: Props) {
 
     return () => {
       stopPlayheadAnimation()
+      if (playheadRetryTimer !== null) {
+        window.clearTimeout(playheadRetryTimer)
+      }
       api.destroy()
       apiRef.current = null
       if (playhead) {
