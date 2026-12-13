@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -39,6 +40,34 @@ TEMP_DIR.mkdir(exist_ok=True)
 
 basic_pitch_model: Model | None = None
 jobs = JobStore(ttl_seconds=900)
+warmup_started = False
+warmup_lock = threading.Lock()
+
+
+def warmup_pipeline() -> None:
+    """Compile librosa/numba kernels in the background.
+
+    The first transcription otherwise pays tens of seconds of JIT compilation.
+    This is triggered by the frontend on page load so the cost can happen before
+    the user uploads a file.
+    """
+    try:
+        import numpy as np
+        import soundfile as sf
+
+        warmup_path = TEMP_DIR / "warmup.wav"
+        sr = 22050
+        time_axis = np.arange(sr, dtype=np.float32) / sr
+        signal = (0.05 * np.sin(2.0 * np.pi * 440.0 * time_axis)).astype(np.float32)
+        sf.write(warmup_path, signal, sr)
+        try:
+            estimate_tempo(str(warmup_path), [])
+            extract_f0(str(warmup_path))
+        finally:
+            warmup_path.unlink(missing_ok=True)
+        logger.info("Playback warmup complete.")
+    except Exception:
+        logger.exception("Playback warmup failed.")
 
 
 @asynccontextmanager
@@ -295,6 +324,18 @@ def get_status(job_id: str):
         "warnings": job.get("warnings", []),
         "message": job.get("message"),
     }
+
+
+@app.post("/warmup")
+def warmup():
+    global warmup_started
+    with warmup_lock:
+        if warmup_started:
+            return {"status": "already_started"}
+        warmup_started = True
+
+    threading.Thread(target=warmup_pipeline, daemon=True).start()
+    return {"status": "warming"}
 
 
 @app.get("/health")

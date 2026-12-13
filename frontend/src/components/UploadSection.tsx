@@ -53,6 +53,7 @@ function UploadSection({
   useEffect(() => {
     const ping = () => fetch(`${API_URL}/health`)
     ping()
+    fetch(`${API_URL}/warmup`, { method: 'POST' }).catch(() => {})
     const interval = setInterval(ping, 10 * 60 * 1000)
     return () => clearInterval(interval)
   }, [])
