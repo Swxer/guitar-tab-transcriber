@@ -67,9 +67,9 @@ def warmup_pipeline() -> None:
             extract_f0(str(warmup_path))
         finally:
             warmup_path.unlink(missing_ok=True)
-        logger.info("Playback warmup complete.")
+        logger.info("Audio engine warmup complete.")
     except Exception:
-        logger.exception("Playback warmup failed.")
+        logger.exception("Audio engine warmup failed.")
     finally:
         warmup_ready = True
 

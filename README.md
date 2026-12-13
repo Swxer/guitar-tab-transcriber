@@ -54,7 +54,7 @@ For the cleanest results:
 |---|---|
 | Frontend | React, TypeScript, Tailwind CSS, Vite, alphaTab |
 | Backend | Python, FastAPI, uvicorn |
-| ML / Audio | Basic Pitch (Spotify), librosa |
+| ML / Audio | Basic Pitch (Spotify) via ONNX Runtime, librosa |
 | Frontend Hosting | Netlify |
 | Backend Hosting | GCP Cloud Run |
 
@@ -93,11 +93,12 @@ guitar-tab-transcriber/
 │   ├── config.py                     # Guitar tuning, thresholds, display constants
 │   ├── tests/                        # Pytest unit tests
 │   ├── temp/                         # Temporary uploaded audio files (auto-cleaned)
-│   ├── Dockerfile                    # GCP Cloud Run container config
+│   ├── Dockerfile                    # GCP Cloud Run ONNX container (no TensorFlow)
+│   ├── warmup_numba.py               # Build-time librosa/numba JIT warmup
 │   ├── .gcloudignore                 # Excludes venv and cache from GCP builds
 │   ├── Procfile                      # Render start command (legacy)
 │   ├── runtime.txt                   # Python version pin
-│   ├── requirements.txt
+│   ├── requirements.txt              # Pinned ONNX runtime dependencies
 │   └── requirements-dev.txt
 │
 └── README.md
@@ -115,6 +116,7 @@ python -m venv venv
 venv\Scripts\activate       # Windows
 # source venv/bin/activate  # Mac/Linux
 pip install -r requirements.txt
+pip install --no-deps basic-pitch==0.4.0
 uvicorn main:app --reload
 ```
 
@@ -143,16 +145,20 @@ This project requires **Python 3.11**. The `basic-pitch` library has limited Pyt
 ## Dependencies
 
 ```
-librosa
-basic-pitch
 fastapi
 uvicorn
 python-multipart
 setuptools
+librosa
+onnxruntime
+basic-pitch (installed with --no-deps)
 
 # development
 pytest
 ```
+
+TensorFlow is intentionally not a dependency. Basic Pitch ships an ONNX model
+(`nmp.onnx`) and selects it automatically when TensorFlow is absent.
 
 Run the backend tests with:
 
